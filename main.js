@@ -392,17 +392,17 @@ function createMonthlyCheckSheet(targetMonth) {
     );
 
     // 열 너비 설정
-    finalSheet.setColumnWidth(1, 55); // No.
-    finalSheet.setColumnWidth(2, 85); // 현황
-    finalSheet.setColumnWidth(3, 100); // 이름
-    finalSheet.setColumnWidth(4, 150); // 급여종류
+    finalSheet.setColumnWidth(1, 40); // No.
+    finalSheet.setColumnWidth(2, 72); // 현황
+    finalSheet.setColumnWidth(3, 72); // 이름
+    finalSheet.setColumnWidth(4, 80); // 급여종류
     finalSheet.setColumnWidth(5, 110);
-    finalSheet.setColumnWidth(6, 140); // 업무수행일지
+    finalSheet.setColumnWidth(6, 136); // 업무수행일지
     finalSheet.setColumnWidth(7, 100);
     finalSheet.setColumnWidth(8, 140);
     finalSheet.setColumnWidth(9, 120);
     finalSheet.setColumnWidth(10, 110);
-    finalSheet.setColumnWidth(11, 140);
+    finalSheet.setColumnWidth(11, 136);
     finalSheet.setColumnWidth(12, 120);
     finalSheet.setColumnWidth(13, 220);
 
