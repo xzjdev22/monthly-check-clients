@@ -1,4 +1,10 @@
 /**
+ * Global Configuration
+ * - 조회할 대상 월을 정수(숫자)로 설정 (예: 1, 2, ... 12)
+ */
+const TARGET_MONTH = 6;
+
+/**
  * 텍스트 내 (인지활동) -> (인지) 변환 및 기타 라벨 정돈 함수 (최상단 배치)
  * - (인지) 항목은 개행(줄바꿈)되도록 처리
  */
@@ -113,7 +119,7 @@ function getStatusColor(workLog, consultLog) {
 /**
  * 선택된 특정 월의 데이터 컬럼 값을 찾아 매핑하는 함수
  */
-function getTargetMonthValueMap(sheet, targetMonth) {
+function getTargetMonthValueMap(sheet, targetMonthStr) {
   let map = {};
   if (!sheet) return map;
 
@@ -122,12 +128,12 @@ function getTargetMonthValueMap(sheet, targetMonth) {
 
   const headerRow = values[0];
   let targetColIndex = -1;
-  const monthDigits = targetMonth.replace(/[^0-9]/g, "");
+  const monthDigits = targetMonthStr.replace(/[^0-9]/g, "");
 
   for (let c = 5; c < headerRow.length; c++) {
     const colHeader = String(headerRow[c]).trim();
     if (
-      colHeader.includes(targetMonth) ||
+      colHeader.includes(targetMonthStr) ||
       (monthDigits && colHeader.replace(/[^0-9]/g, "") === monthDigits)
     ) {
       targetColIndex = c;
@@ -154,25 +160,14 @@ function getTargetMonthValueMap(sheet, targetMonth) {
 }
 
 /**
- * 1. 드롭다운(B1 셀) 변경 시 자동 감지하여 시트 업데이트 (설치형 트리거용)
+ * 데이터 반영 메인 함수
  */
-function installedOnEdit(e) {
-  if (!e) return;
-  const range = e.range;
-  const sheet = range.getSheet();
+function createMonthlyCheckSheet() {
+  // 정수로 입력된 TARGET_MONTH를 두 자리 문자열("01월", "02월" 등) 형태로 변환
+  const monthNum = parseInt(TARGET_MONTH, 10);
+  const targetMonthStr =
+    (monthNum < 10 ? "0" + monthNum : String(monthNum)) + "월";
 
-  if (sheet.getName() === "월별확인사항" && range.getA1Notation() === "B1") {
-    const selectedMonth = range.getValue();
-    if (selectedMonth) {
-      createMonthlyCheckSheet(selectedMonth);
-    }
-  }
-}
-
-/**
- * 2. 상단 드롭다운 생성 및 데이터 반영 메인 함수
- */
-function createMonthlyCheckSheet(targetMonth) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const finalSheetName = "월별확인사항";
   let finalSheet = ss.getSheetByName(finalSheetName);
@@ -180,19 +175,6 @@ function createMonthlyCheckSheet(targetMonth) {
   // 시트가 없으면 안전하게 새로 생성
   if (!finalSheet) {
     finalSheet = ss.insertSheet(finalSheetName);
-  }
-
-  // 전달된 targetMonth가 없을 경우 안전하게 기본값 처리 (삭제 후 직접 실행 시 대비)
-  let currentSelectedMonth = targetMonth;
-  if (!currentSelectedMonth) {
-    try {
-      currentSelectedMonth = finalSheet.getRange("B1").getValue();
-    } catch (err) {
-      currentSelectedMonth = "";
-    }
-  }
-  if (!currentSelectedMonth) {
-    currentSelectedMonth = "01월";
   }
 
   // 기존 내용 초기화
@@ -223,56 +205,17 @@ function createMonthlyCheckSheet(targetMonth) {
     Logger.log("기본정보 시트 접근 오류: " + e.message);
   }
 
-  const monthList = [
-    "01월",
-    "02월",
-    "03월",
-    "04월",
-    "05월",
-    "06월",
-    "07월",
-    "08월",
-    "09월",
-    "10월",
-    "11월",
-    "12월",
-  ];
-
-  finalSheet
-    .getRange("A1")
-    .setValue("조회 월 선택:")
-    .setFontWeight("bold")
-    .setFontSize(12)
-    .setHorizontalAlignment("right")
-    .setVerticalAlignment("middle")
-    .setBackground("#f3f3f3");
-
-  const b1Cell = finalSheet.getRange("B1");
-  const rule = SpreadsheetApp.newDataValidation()
-    .requireValueInList(monthList, true)
-    .setAllowInvalid(false)
-    .build();
-
-  b1Cell.setDataValidation(rule);
-  b1Cell
-    .setValue(currentSelectedMonth)
-    .setFontWeight("bold")
-    .setFontSize(12)
-    .setHorizontalAlignment("center")
-    .setVerticalAlignment("middle")
-    .setBackground("#ffffff");
-
   const taskMap = getTargetMonthValueMap(
     ss.getSheetByName("업무수행일지_결과"),
-    currentSelectedMonth
+    targetMonthStr
   );
   const careCounselMap = getTargetMonthValueMap(
     ss.getSheetByName("상담일지_요양_결과"),
-    currentSelectedMonth
+    targetMonthStr
   );
   const bathCounselMap = getTargetMonthValueMap(
     ss.getSheetByName("상담일지_목욕_결과"),
-    currentSelectedMonth
+    targetMonthStr
   );
 
   const headers = [
@@ -291,7 +234,8 @@ function createMonthlyCheckSheet(targetMonth) {
     "비고",
   ];
 
-  const headerRow = 3;
+  // 헤더 위치: 1행
+  const headerRow = 1;
   finalSheet.getRange(headerRow, 1, 1, headers.length).setValues([headers]);
 
   const headerRange = finalSheet.getRange(headerRow, 1, 1, headers.length);
@@ -304,7 +248,8 @@ function createMonthlyCheckSheet(targetMonth) {
     .setVerticalAlignment("middle")
     .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
 
-  finalSheet.setFrozenRows(3);
+  // 틀 고정: 1행, 4열 고정
+  finalSheet.setFrozenRows(1);
   finalSheet.setFrozenColumns(4);
 
   let activeGroup = [];
@@ -394,7 +339,8 @@ function createMonthlyCheckSheet(targetMonth) {
   });
 
   if (finalRows.length > 0) {
-    const dataStartRow = 4;
+    // 데이터 시작 위치: 2행
+    const dataStartRow = 2;
     const range = finalSheet.getRange(
       dataStartRow,
       1,
@@ -421,7 +367,7 @@ function createMonthlyCheckSheet(targetMonth) {
       SpreadsheetApp.BorderStyle.SOLID
     );
 
-    // 배경색 지정 2차원 배열 준비 (기본값: 흰색)
+    // 배경색 지정 2차원 배열 준비
     const taskColColors = [];
     const counselColColors = [];
 
@@ -455,14 +401,13 @@ function createMonthlyCheckSheet(targetMonth) {
     finalSheet.setColumnWidth(12, 112); // 입소이용의뢰서
     finalSheet.setColumnWidth(13, 240); // 비고
 
-    // 행 높이 설정 (1행: 30, 헤더 3행: 38, 데이터 4행부터: 40 통일)
-    finalSheet.setRowHeight(1, 30);
-    finalSheet.setRowHeight(3, 38);
+    // 행 높이 설정 (헤더 1행: 38, 데이터 2행부터: 40 통일)
+    finalSheet.setRowHeight(1, 38);
     finalSheet.setRowHeights(dataStartRow, finalRows.length, 40);
   }
 
-  // 우측 하단 토스터 대신 화면 중앙 팝업창(alert)으로 변경
+  // 완료 알림
   SpreadsheetApp.getUi().alert(
-    `${currentSelectedMonth} 월별확인사항 조회가 완료되었습니다.`
+    `${targetMonthStr} 월별확인사항 조회가 완료되었습니다.`
   );
 }
