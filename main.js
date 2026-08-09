@@ -81,6 +81,36 @@ function formatCounselText(careVal, bathVal) {
 }
 
 /**
+ * 업무수행일지와 상담일지의 상태에 따른 배경색 판별 함수
+ * 1순위: 중립 (#d9d9d9) - 둘 중 하나라도 "일정없음" 또는 "퇴소"
+ * 2순위: 긍정 (#d9ead3) - 둘 중 하나라도 작성됨 (미작성/빈값이 아님)
+ * 3순위: 부정 (#f4cccc) - 둘 다 미작성
+ */
+function getStatusColor(workLog, consultLog) {
+  const w = String(workLog || "").trim();
+  const c = String(consultLog || "").trim();
+
+  const isNeutral = (str) =>
+    str.includes("일정없음") ||
+    str.includes("퇴소") ||
+    str.includes("급여개시전");
+  const isEmpty = (str) => !str || str === "미작성" || str === "-";
+
+  // 1순위: 둘 중 하나라도 일정없음, 퇴소가 있는 경우 -> 중립 (#d9d9d9)
+  if (isNeutral(w) || isNeutral(c)) {
+    return "#d9d9d9";
+  }
+
+  // 2순위: 둘 중 하나라도 작성이 되어 있는 경우 -> 긍정 (#d9ead3)
+  if (!isEmpty(w) || !isEmpty(c)) {
+    return "#d9ead3";
+  }
+
+  // 3순위: 둘 다 미작성인 경우 -> 부정 (#f4cccc)
+  return "#f4cccc";
+}
+
+/**
  * 선택된 특정 월의 데이터 컬럼 값을 찾아 매핑하는 함수
  */
 function getTargetMonthValueMap(sheet, targetMonth) {
@@ -391,20 +421,39 @@ function createMonthlyCheckSheet(targetMonth) {
       SpreadsheetApp.BorderStyle.SOLID
     );
 
+    // 배경색 지정 2차원 배열 준비 (기본값: 흰색)
+    const taskColColors = [];
+    const counselColColors = [];
+
+    sortedRawData.forEach((item) => {
+      const color = getStatusColor(item.taskVal, item.counselVal);
+      taskColColors.push([color]);
+      counselColColors.push([color]);
+    });
+
+    // 업무수행일지(6열 / F열) 및 상담일지(11열 / K열)에 조건부 배경색 적용
+    finalSheet
+      .getRange(dataStartRow, 6, finalRows.length, 1)
+      .setBackgrounds(taskColColors);
+
+    finalSheet
+      .getRange(dataStartRow, 11, finalRows.length, 1)
+      .setBackgrounds(counselColColors);
+
     // 열 너비 설정
     finalSheet.setColumnWidth(1, 40); // No.
     finalSheet.setColumnWidth(2, 72); // 현황
     finalSheet.setColumnWidth(3, 72); // 이름
     finalSheet.setColumnWidth(4, 80); // 급여종류
-    finalSheet.setColumnWidth(5, 110);
-    finalSheet.setColumnWidth(6, 136); // 업무수행일지
-    finalSheet.setColumnWidth(7, 100);
-    finalSheet.setColumnWidth(8, 140);
-    finalSheet.setColumnWidth(9, 120);
-    finalSheet.setColumnWidth(10, 110);
-    finalSheet.setColumnWidth(11, 136);
-    finalSheet.setColumnWidth(12, 120);
-    finalSheet.setColumnWidth(13, 220);
+    finalSheet.setColumnWidth(5, 110); // 상태변화기록지
+    finalSheet.setColumnWidth(6, 112); // 업무수행일지
+    finalSheet.setColumnWidth(7, 240); // 조치사항
+    finalSheet.setColumnWidth(8, 112); // 상태변화기록지 반영일시
+    finalSheet.setColumnWidth(9, 104); // 업무인수인계서
+    finalSheet.setColumnWidth(10, 112); // 직원변경상담일지
+    finalSheet.setColumnWidth(11, 136); // 상담일지
+    finalSheet.setColumnWidth(12, 112); // 입소이용의뢰서
+    finalSheet.setColumnWidth(13, 240); // 비고
 
     // 행 높이 설정 (1행: 30, 헤더 3행: 38, 데이터 4행부터: 40 통일)
     finalSheet.setRowHeight(1, 30);
