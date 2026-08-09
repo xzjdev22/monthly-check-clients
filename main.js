@@ -461,9 +461,8 @@ function createMonthlyCheckSheet(targetMonth) {
     finalSheet.setRowHeights(dataStartRow, finalRows.length, 40);
   }
 
-  ss.toast(
-    `${currentSelectedMonth} 월별확인사항 조회가 완료되었습니다.`,
-    "완료",
-    3
+  // 우측 하단 토스터 대신 화면 중앙 팝업창(alert)으로 변경
+  SpreadsheetApp.getUi().alert(
+    `${currentSelectedMonth} 월별확인사항 조회가 완료되었습니다.`
   );
 }
