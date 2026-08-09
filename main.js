@@ -1,302 +1,149 @@
-function processAllSheetsToSummaryFast() {
+/**
+ * 3개 정리 시트 + 외부 수급자 기본정보 연동하여 '월별확인사항' 시트 생성
+ */
+function createMonthlyCheckSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheets = ss.getSheets();
 
-  const COLOR_POSITIVE = "#d9ead3";
-  const COLOR_NEGATIVE = "#fce5cd";
-  const COLOR_NONE = "#ffffff";
-  const COLOR_HEADER = "#34495e";
-  const COLOR_HEADER_TEXT = "#ffffff";
+  // 1. 외부 수급자 기본정보 구글 시트 연동 및 VLOOKUP용 맵 생성
+  const MASTER_SHEET_URL =
+    "https://docs.google.com/spreadsheets/d/1BtilclPoBpZyCWUHSXumsTSm6sKSKDCtTt5_-ysRDoo/edit#gid=2032684541";
+  let masterMap = {};
 
-  const TERMINATION_TEXT = "본 문서를 무단으로 복사/변조/재배포를 금하고";
-  const sourceSheets = sheets.filter((sheet) =>
-    sheet.getName().includes("Page")
-  );
+  try {
+    const masterSs = SpreadsheetApp.openByUrl(MASTER_SHEET_URL);
+    const masterSheet = masterSs.getSheets()[0]; // 기본 첫번째 시트 참조
+    const masterData = masterSheet.getDataRange().getValues();
 
-  sourceSheets.forEach((sheet) => {
-    const sourceSheetName = sheet.getName();
-    const lastRow = sheet.getLastRow();
-    const lastCol = sheet.getLastColumn();
-    if (lastRow < 5) return;
-
-    // 1. 시트 전체 데이터 및 병합 영역을 '단 1회'만 추출 (속도 최적화의 핵심)
-    const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
-    const mergedRanges = sheet
-      .getRange(1, 1, lastRow, lastCol)
-      .getMergedRanges();
-
-    // 2. 병합 영역 빠른 조회를 위한 맵 생성
-    const mergeMap = buildMergeMap(mergedRanges);
-
-    // 3. 결과 시트명 결정
-    let targetSheetName = sourceSheetName + "_정리";
-    const top3RowsText = values.slice(0, 3).flat().join(" ");
-    if (top3RowsText.includes("요양") && top3RowsText.includes("상담일지")) {
-      targetSheetName = "상담일지_요양_결과";
-    } else if (
-      top3RowsText.includes("목욕") &&
-      top3RowsText.includes("상담일지")
-    ) {
-      targetSheetName = "상담일지_목욕_결과";
-    } else if (top3RowsText.includes("업무수행")) {
-      targetSheetName = "업무수행일지_결과";
-    }
-
-    let resultSheet = ss.getSheetByName(targetSheetName);
-    if (resultSheet) {
-      resultSheet.clear();
-    } else {
-      resultSheet = ss.insertSheet(targetSheetName);
-    }
-
-    // 4. 헤더 행 탐색
-    let headerRowIdx = -1;
-    for (let r = 0; r < Math.min(15, lastRow); r++) {
-      const rowStr = values[r].join(" ");
-      if (rowStr.includes("연번") && rowStr.includes("수급자명")) {
-        headerRowIdx = r;
-        break;
+    // 수급자명(B열/index 1), 급여종류(C열/index 2) 매핑
+    for (let i = 1; i < masterData.length; i++) {
+      const name = String(masterData[i][1]).trim();
+      const serviceType = String(masterData[i][2]).trim();
+      if (name) {
+        masterMap[name] = serviceType;
       }
     }
+  } catch (e) {
+    Logger.log("기본정보 시트 접근 오류: " + e.message);
+  }
 
-    if (headerRowIdx === -1) {
-      throw new Error(
-        `[오류] '${sourceSheetName}' 시트에서 헤더 행을 찾을 수 없습니다.`
-      );
-    }
+  // 2. 대상 결과 시트 목록
+  const targetSourceSheetNames = [
+    "상담일지_요양_결과",
+    "상담일지_목욕_결과",
+    "업무수행일지_결과",
+  ];
 
-    const headerRow = values[headerRowIdx];
-    let statusColIdx = -1,
-      nameColIdx = -1,
-      workerColIdx = -1,
-      gradeColIdx = -1;
-    let monthColIndices = {};
+  // 통합 결과 시트 생성/초기화
+  const finalSheetName = "월별확인사항";
+  let finalSheet = ss.getSheetByName(finalSheetName);
+  if (finalSheet) {
+    finalSheet.clear();
+  } else {
+    finalSheet = ss.insertSheet(finalSheetName);
+  }
 
-    for (let c = 0; c < headerRow.length; c++) {
-      const val = String(headerRow[c]).trim();
-      if (val.includes("현황")) statusColIdx = c;
-      if (val.includes("수급자명")) nameColIdx = c;
-      if (val.includes("복지사")) workerColIdx = c;
-      if (val.includes("등급")) gradeColIdx = c;
-    }
+  // 3. 지정된 헤더 작성 (개행 반영 및 서식 설정)
+  const headers = [
+    "No.",
+    "현황",
+    "이름",
+    "급여종류",
+    "상태변화\n기록지",
+    "업무수행일지",
+    "조치사항",
+    "상태변화기록지\n반영일시",
+    "업무인수인계서",
+    "직원변경\n상담일지",
+    "상담일지",
+    "입소이용의뢰서",
+    "비고",
+  ];
 
-    for (let m = 1; m <= 12; m++) {
-      const pattern1 = `${m}월`;
-      const pattern2 = `${m < 10 ? "0" + m : m}월`;
-      let foundCol = -1;
+  finalSheet.appendRow(headers);
 
-      for (let c = 0; c < Math.min(26, headerRow.length); c++) {
-        const val = String(headerRow[c]).trim();
-        if (val === pattern1 || val === pattern2) {
-          foundCol = c;
-          break;
-        }
-      }
+  const headerRange = finalSheet.getRange(1, 1, 1, headers.length);
+  headerRange
+    .setBackground("#34495e")
+    .setFontColor("#ffffff")
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle")
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
 
-      if (foundCol !== -1) {
-        monthColIndices[m] = foundCol;
+  let finalRows = [];
+  let uniqueNames = new Set();
+  let seq = 1;
+
+  // 4. 시트 순회하며 고유 수급자 목록 추출 및 VLOOKUP 매핑
+  targetSourceSheetNames.forEach((sheetName) => {
+    const sheet = ss.getSheetByName(sheetName);
+    if (!sheet) return;
+
+    const values = sheet.getDataRange().getValues();
+    if (values.length < 2) return;
+
+    // 헤더 제외 2행부터 수급자 수집
+    for (let r = 1; r < values.length; r++) {
+      const currentStatus = String(values[r][1]).trim(); // 현황 (B열)
+      const name = String(values[r][2]).trim(); // 수급자명 (C열)
+
+      if (!name || uniqueNames.has(name)) continue;
+      uniqueNames.add(name);
+
+      let status = currentStatus;
+      let serviceType = "";
+      let note = "";
+
+      // 수급자 기본정보 맵(VLOOKUP) 참조
+      if (masterMap.hasOwnProperty(name)) {
+        serviceType = masterMap[name];
       } else {
-        throw new Error(
-          `[오류] '${sourceSheetName}' 시트의 헤더에서 '${m}월' 열을 찾지 못했습니다.`
-        );
-      }
-    }
-
-    // 5. 데이터 시작 행 탐색
-    let startRowIdx = -1;
-    for (let r = headerRowIdx + 1; r < lastRow; r++) {
-      const firstColVal = String(values[r][0]).trim();
-      const rowStr = values[r].join(" ");
-      if (firstColVal === "1" || rowStr.includes("수급중")) {
-        startRowIdx = r;
-        break;
-      }
-    }
-
-    if (startRowIdx === -1) {
-      throw new Error(
-        `[오류] '${sourceSheetName}' 시트에서 데이터 시작 행을 찾을 수 없습니다.`
-      );
-    }
-
-    // 6. 헤더 생성
-    const resultHeaders = [
-      "연번",
-      "현황",
-      "수급자명",
-      "복지사",
-      "등급",
-      "01월",
-      "02월",
-      "03월",
-      "04월",
-      "05월",
-      "06월",
-      "07월",
-      "08월",
-      "09월",
-      "10월",
-      "11월",
-      "12월",
-    ];
-    resultSheet.appendRow(resultHeaders);
-    resultSheet
-      .getRange(1, 1, 1, resultHeaders.length)
-      .setBackground(COLOR_HEADER)
-      .setFontColor(COLOR_HEADER_TEXT)
-      .setFontWeight("bold")
-      .setHorizontalAlignment("center");
-
-    // 7. 메모리상에서 고속 데이터 가공
-    let collectedData = [];
-    let bgColors = [];
-    let seq = 1;
-
-    for (let r = startRowIdx; r < lastRow; r++) {
-      const fullRowText = values[r].join(" ");
-      if (fullRowText.includes(TERMINATION_TEXT)) break;
-
-      const nameVal = FastGetCellValue(r + 1, nameColIdx + 1, values, mergeMap);
-      if (
-        !nameVal ||
-        nameVal.toString().trim() === "" ||
-        nameVal === "수급자명"
-      )
-        continue;
-
-      const statusVal =
-        statusColIdx !== -1
-          ? FastGetCellValue(r + 1, statusColIdx + 1, values, mergeMap)
-          : "";
-      const workerVal =
-        workerColIdx !== -1
-          ? FastGetCellValue(r + 1, workerColIdx + 1, values, mergeMap)
-          : "";
-      const gradeVal =
-        gradeColIdx !== -1
-          ? FastGetCellValue(r + 1, gradeColIdx + 1, values, mergeMap)
-          : "";
-
-      let rowData = [seq++, statusVal, nameVal, workerVal, gradeVal];
-      let rowColors = [
-        COLOR_NONE,
-        COLOR_NONE,
-        COLOR_NONE,
-        COLOR_NONE,
-        COLOR_NONE,
-      ];
-
-      for (let m = 1; m <= 12; m++) {
-        const colIdx = monthColIndices[m];
-        const rawVal = FastGetCellValue(r + 1, colIdx + 1, values, mergeMap);
-        const { text, color } = parseCellContent(
-          rawVal,
-          COLOR_POSITIVE,
-          COLOR_NEGATIVE,
-          COLOR_NONE
-        );
-
-        rowData.push(text);
-        rowColors.push(color);
+        status = "오류";
+        note = "수급자 기본정보 파일 오류";
       }
 
-      collectedData.push(rowData);
-      bgColors.push(rowColors);
-    }
-
-    // 8. 결과를 일괄 출력
-    if (collectedData.length > 0) {
-      const startRow = 2;
-      const numRows = collectedData.length;
-      const numCols = resultHeaders.length;
-
-      const targetRange = resultSheet.getRange(startRow, 1, numRows, numCols);
-      targetRange.setValues(collectedData);
-      targetRange.setBackgrounds(bgColors);
-      targetRange.setHorizontalAlignment("center");
-      targetRange.setVerticalAlignment("middle");
-      targetRange.setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
-      targetRange.setBorder(
-        true,
-        true,
-        true,
-        true,
-        true,
-        true,
-        "#cccccc",
-        SpreadsheetApp.BorderStyle.SOLID
-      );
-
-      for (let c = 1; c <= numCols; c++) {
-        resultSheet.autoResizeColumn(c);
-      }
+      // 13개 컬럼 생성
+      finalRows.push([
+        seq++, // No.
+        status, // 현황 (오류시 '오류')
+        name, // 이름
+        serviceType, // 급여종류 (VLOOKUP 참조 C열)
+        "", // 상태변화기록지
+        "", // 업무수행일지
+        "", // 조치사항
+        "", // 상태변화기록지반영일시
+        "", // 업무인수인계서
+        "", // 직원변경상담일지
+        "", // 상담일지
+        "", // 입소이용의뢰서
+        note, // 비고 (오류 메시지)
+      ]);
     }
   });
 
-  SpreadsheetApp.getUi().alert("초고속 정리가 완료되었습니다!");
-}
+  // 5. 결과 기록 및 서식 지정
+  if (finalRows.length > 0) {
+    const range = finalSheet.getRange(2, 1, finalRows.length, headers.length);
+    range.setValues(finalRows);
+    range.setHorizontalAlignment("center");
+    range.setVerticalAlignment("middle");
+    range.setBorder(
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      "#cccccc",
+      SpreadsheetApp.BorderStyle.SOLID
+    );
 
-/**
- * 병합 영역을 메모리 해시 맵으로 미리 생성 (API 호출 횟수 최소화)
- */
-function buildMergeMap(mergedRanges) {
-  let map = {};
-  for (let i = 0; i < mergedRanges.length; i++) {
-    const range = mergedRanges[i];
-    const topRow = range.getRow();
-    const leftCol = range.getColumn();
-    const lastRow = range.getLastRow();
-    const lastCol = range.getLastColumn();
-
-    for (let r = topRow; r <= lastRow; r++) {
-      for (let c = leftCol; c <= lastCol; c++) {
-        map[`${r}_${c}`] = { row: topRow, col: leftCol };
-      }
+    // 열 너비 자동 맞춤
+    for (let c = 1; c <= headers.length; c++) {
+      finalSheet.autoResizeColumn(c);
     }
-  }
-  return map;
-}
-
-/**
- * 메모리 맵 기반 초고속 셀 값 추출
- */
-function FastGetCellValue(row, col, values, mergeMap) {
-  const key = `${row}_${col}`;
-  if (mergeMap[key]) {
-    const topRow = mergeMap[key].row;
-    const leftCol = mergeMap[key].col;
-    return values[topRow - 1][leftCol - 1];
-  }
-  return values[row - 1][col - 1];
-}
-
-/**
- * 셀 내용 분석 함수
- */
-function parseCellContent(val, posColor, negColor, noneColor) {
-  if (!val) return { text: "미작성", color: negColor };
-
-  const str = String(val).trim();
-  if (str === "" || str === "-" || str.includes("미작성")) {
-    return { text: "미작성", color: negColor };
+    finalSheet.setRowHeights(1, 1, 35); // 헤더행 높이 넉넉하게 조정
   }
 
-  if (str.includes("계약해지")) {
-    return { text: str, color: noneColor };
-  }
-
-  const dateMatch = str.match(/\d{4}[\.\-]\d{2}[\.\-]\d{2}/);
-  let formattedDate = dateMatch ? dateMatch[0].replace(/\./g, "-") : str;
-
-  if (str.includes("프로그램관리자")) {
-    return {
-      text: `${formattedDate}\n(인지활동)`,
-      color: posColor,
-    };
-  }
-
-  return {
-    text: formattedDate,
-    color: posColor,
-  };
+  SpreadsheetApp.getUi().alert("'월별확인사항' 시트 생성이 완료되었습니다.");
 }
